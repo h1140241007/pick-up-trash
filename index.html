@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>SDGs不塑永續 -淨灘</title>
+  <style>
+    :root{
+      --sky-day:#87CEEB;
+      --sky-evening:#fdbb74;
+      --sky-night:#2c3e50;
+      --sand:#f4dba6;
+      --sea:#2ea3d6;
+      --accent:#0b6b44;
+      --header-height:72px;
+    }
+    html,body{height:100%;margin:0;font-family:system-ui,-apple-system,'Noto Sans TC','PingFang TC','Microsoft JhengHei',Arial;}
+    body{overflow:hidden;transition:background 1s ease;}
+
+    .page{min-height:100vh;display:flex;flex-direction:column}
+
+    header{height:var(--header-height);display:flex;align-items:center;justify-content:space-between;padding:12px 18px;box-sizing:border-box}
+    .title{font-size:22px;font-weight:800;color:var(--accent);display:flex;align-items:center;gap:10px}
+    .title .logo{width:44px;height:44px;border-radius:8px;background:linear-gradient(135deg,#6bd5a8,#0b6b44);display:inline-flex;align-items:center;justify-content:center;color:white;font-weight:700}
+    .scoreboard{display:flex;flex-direction:column;align-items:flex-end;color:#094;min-width:200px}
+    .scoreboard .score{font-size:18px;font-weight:700}
+    .scoreboard .collected{font-size:13px;color:#666}
+
+    .game-area{flex:1;position:relative;overflow:hidden}
+
+    .sea{position:absolute;left:0;right:0;top:0;height:40%;background:linear-gradient(#79cbe8,#3bb0dc);z-index:1;animation:waveColor 10s ease-in-out infinite alternate;}
+    .wave{position:absolute;left:0;right:0;height:40px;bottom:calc(55% - 20px);background:radial-gradient(circle at 50% 0, rgba(255,255,255,0.6), transparent 40%);opacity:0.8;z-index:1;animation:waves 5s ease-in-out infinite alternate;}
+    .beach{position:absolute;left:0;right:0;bottom:0;height:55%;background:linear-gradient(180deg, rgba(244,219,166,0) 0%, var(--sand) 30%, #e9d8a5 100%);border-top:6px solid rgba(0,0,0,0.03);pointer-events:none;z-index:1;}
+
+    .trash-layer{position:absolute;left:0;right:0;bottom:0;height:55%;pointer-events:auto;z-index:2;}
+
+    .trash{position:absolute;transform-origin:center center;cursor:pointer;user-select:none;touch-action:manipulation;transition:transform 260ms ease, opacity 260ms ease;will-change:transform,opacity;display:inline-grid;place-items:center;text-shadow:1px 1px 2px rgba(0,0,0,0.4);filter:drop-shadow(1px 1px 2px rgba(0,0,0,0.3));animation:float 3s ease-in-out infinite;}
+
+    @keyframes float {
+      0%,100% { transform: translateY(0) rotate(var(--rot, 0deg)); }
+      50% { transform: translateY(-6px) rotate(calc(var(--rot, 0deg) + 3deg)); }
+    }
+
+    @keyframes waves {
+      0% { transform: translateY(0px); }
+      100% { transform: translateY(8px); }
+    }
+
+    @keyframes waveColor {
+      0% { background:linear-gradient(#79cbe8,#3bb0dc); }
+      100% { background:linear-gradient(#5fc3e4,#7ed9f3); }
+    }
+
+    .collected{opacity:0;transform:scale(.4) rotate(0deg);animation:none;}
+
+    .modal{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,0.35);visibility:hidden;opacity:0;transition:opacity .18s,visibility .18s}
+    .modal.show{visibility:visible;opacity:1}
+    .dialog{background:#fff;padding:22px 26px;border-radius:12px;box-shadow:0 8px 30px rgba(0,0,0,0.25);max-width:420px;text-align:center}
+    .dialog h2{margin:0 0 8px 0}
+    .dialog p{color:#444;margin:0 0 18px}
+    .btn{display:inline-block;padding:10px 16px;border-radius:8px;background:var(--accent);color:white;text-decoration:none;font-weight:700}
+
+    @media (max-width:520px){.title{font-size:18px}.scoreboard{min-width:140px}}
+  </style>
+</head>
+<body>
+  <div class="page">
+    <header>
+      <div class="title"><div class="logo">SD</div>SDGs不塑永續 -淨灘</div>
+      <div class="scoreboard" aria-live="polite">
+        <div class="score">分數：<span id="score">0</span></div>
+        <div class="collected">撿到：<span id="collected">0</span> / <span id="total">50</span></div>
+      </div>
+    </header>
+
+    <main class="game-area" id="gameArea">
+      <div class="sea"></div>
+      <div class="wave"></div>
+      <div class="trash-layer" id="trashLayer" aria-label="垃圾區"></div>
+      <div class="beach"></div>
+    </main>
+  </div>
+
+  <div class="modal" id="modal">
+    <div class="dialog">
+      <h2 id="modalTitle">任務成功！</h2>
+      <p id="modalText">你已經清理完海灘。</p>
+      <a class="btn" id="nextBtn" href="#">前往下一關</a>
+    </div>
+  </div>
+
+  <script>
+    const TOTAL = 50;
+    const trashTypes = [
+      {icon:'🧴', size:36, points:10},
+      {icon:'📄', size:30, points:6},
+      {icon:'🍱', size:44, points:12},
+      {icon:'🛍️', size:38, points:8},
+      {icon:'📦', size:28, points:5},
+      {icon:'🥤', size:32, points:7},
+      {icon:'🪣', size:40, points:9}
+    ];
+
+    let score = 0, collected = 0;
+    const trashLayer = document.getElementById('trashLayer');
+    const scoreEl = document.getElementById('score');
+    const collectedEl = document.getElementById('collected');
+    const totalEl = document.getElementById('total');
+    const modal = document.getElementById('modal');
+    const modalTitle = document.getElementById('modalTitle');
+    const modalText = document.getElementById('modalText');
+    const nextBtn = document.getElementById('nextBtn');
+
+    totalEl.textContent = TOTAL;
+
+    // 變換背景依據時間
+    function setDynamicBackground(){
+      const hour = new Date().getHours();
+      let bg;
+      if(hour >= 6 && hour < 16) bg = 'linear-gradient(var(--sky-day) 0 40%, var(--sand) 40% 60%, #f2e6c7 60%)';
+      else if(hour >= 16 && hour < 19) bg = 'linear-gradient(var(--sky-evening) 0 40%, var(--sand) 40% 60%, #f2e6c7 60%)';
+      else bg = 'linear-gradient(var(--sky-night) 0 40%, var(--sand) 40% 60%, #f2e6c7 60%)';
+      document.body.style.background = bg;
+    }
+
+    function randomBetween(min,max){return Math.random()*(max-min)+min}
+
+    function placeTrash(){
+      const area = trashLayer.getBoundingClientRect();
+      const usedPositions = [];
+      for(let i=0;i<TOTAL;i++){
+        const type = trashTypes[Math.floor(Math.random()*trashTypes.length)];
+        const el = document.createElement('div');
+        el.className = 'trash';
+        el.dataset.points = type.points;
+        const size = Math.round(type.size * (randomBetween(0.8,1.2)));
+        el.style.fontSize = size + 'px';
+        el.textContent = type.icon;
+        const rot = Math.round(randomBetween(-40,40));
+        el.style.setProperty('--rot', rot + 'deg');
+        const padding = 8;
+        const maxAttempts = 40;
+        let placed = false;
+        for(let attempt=0; attempt<maxAttempts && !placed; attempt++){
+          const left = Math.round(randomBetween(padding, area.width - size - padding));
+          const top = Math.round(randomBetween(area.height*0.15, area.height - size - padding));
+          let coll = false;
+          for(const p of usedPositions){
+            const dx = p.left - left; const dy = p.top - top; const dist = Math.hypot(dx,dy);
+            if(dist < (p.size + size) * 0.6) { coll = true; break; }
+          }
+          if(!coll){
+            usedPositions.push({left,top,size});
+            el.style.left = left + 'px';
+            el.style.top = top + 'px';
+            placed = true;
+          }
+        }
+        if(!placed){
+          el.style.left = Math.round(randomBetween(padding, area.width - size - padding)) + 'px';
+          el.style.top = Math.round(randomBetween(area.height*0.2, area.height - size - padding)) + 'px';
+        }
+        el.addEventListener('click', ()=>collectTrash(el),{passive:true});
+        trashLayer.appendChild(el);
+      }
+    }
+
+    function collectTrash(el){
+      if(!el || el.classList.contains('collected')) return;
+      const pts = Number(el.dataset.points) || 0;
+      el.style.transition = 'transform 360ms cubic-bezier(.2,.9,.2,1), opacity 360ms ease';
+      el.classList.add('collected');
+      score += pts; collected += 1;
+      scoreEl.textContent = score; collectedEl.textContent = collected;
+      const float = document.createElement('div');
+      float.textContent = `+${pts}`;
+      float.style.position = 'absolute';
+      float.style.left = el.style.left;
+      float.style.top = (parseInt(el.style.top) - 12) + 'px';
+      float.style.fontWeight = '800';
+      float.style.pointerEvents = 'none';
+      trashLayer.appendChild(float);
+      float.animate([{opacity:1, transform:'translateY(0px)'},{opacity:0, transform:'translateY(-28px)'}],{duration:900, easing:'ease-out'}).onfinish = ()=> float.remove();
+      setTimeout(()=>{el.remove();if(collected>=TOTAL)showSuccess();},380);
+    }
+
+    function showSuccess(){
+      modalTitle.textContent='任務成功！';
+      modalText.textContent=`你已撿完所有垃圾。\n總分：${score} 分`;
+      nextBtn.textContent='前往下一關';
+      nextBtn.onclick=(e)=>{e.preventDefault();location.reload();};
+      modal.classList.add('show');
+    }
+
+    function initGame(){
+      trashLayer.innerHTML=''; score=0; collected=0; scoreEl.textContent=0; collectedEl.textContent=0;
+      setDynamicBackground();
+      setTimeout(()=>{ placeTrash(); },100);
+    }
+
+    window.addEventListener('load',()=>{
+      initGame();
+      modal.addEventListener('click',(e)=>{if(e.target===modal)modal.classList.remove('show');});
+      let resizeTimer=null;window.addEventListener('resize',()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(initGame,300);});
+    });
+  </script>
+</body>
+</html>
